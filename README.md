@@ -2,7 +2,7 @@
 
 A small phone-friendly web page for tracking your mana pool while performing a Magic: The Gathering combo. It is a single HTML file with no build step and no dependencies.
 
-Live page: https://YOUR-USERNAME.github.io/YOUR-REPOSITORY/ (replace with your own address once GitHub Pages is on)
+Live page: https://fayf.github.io/mtg-mana-tracker/
 
 ## Features
 
