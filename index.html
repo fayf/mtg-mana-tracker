@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Combo mana tracker</title>
-<meta name="claude:search" content="A Magic: The Gathering mana pool tracker for phones covering white, blue, black, red, green and colorless mana. Checkboxes at the top choose which colors to show. Tap the top or bottom of a box to add or subtract one, stage amounts to add to the pool in one press, see a history of the last 10 actions, and undo step by step. Useful for tracking mana during combos.">
+<meta name="claude:search" content="A Magic: The Gathering mana pool tracker for phones covering white, blue, black, red, green and colorless mana plus a storm counter. Checkboxes at the top choose which colors to show. Tap the top or bottom of a box to add or subtract one, stage amounts to add to the pool in one press, see a history of the last 10 actions, and undo step by step. Useful for tracking mana during combos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -23,6 +23,7 @@
 		--r: #b8352a; --r-soft: #f7dcd7;
 		--g: #2b7a43; --g-soft: #dcefe2;
 		--c: #5f6670; --c-soft: #e3e5e8;
+		--s: #a3367a; --s-soft: #f6dcec;
 		box-sizing: border-box;
 		padding-top: env(safe-area-inset-top, 0px);
 		padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -38,6 +39,7 @@
 			--r: #ef7a6b; --r-soft: #3d1d1a;
 			--g: #62c283; --g-soft: #163523;
 			--c: #aab0ba; --c-soft: #262a30;
+			--s: #e88cc4; --s-soft: #3d1f31;
 		}
 	}
 	:root[data-theme="dark"] {
@@ -50,6 +52,7 @@
 		--r: #ef7a6b; --r-soft: #3d1d1a;
 		--g: #62c283; --g-soft: #163523;
 		--c: #aab0ba; --c-soft: #262a30;
+		--s: #e88cc4; --s-soft: #3d1f31;
 	}
 	.k-w { --col: var(--w); --soft: var(--w-soft); }
 	.k-u { --col: var(--u); --soft: var(--u-soft); }
@@ -57,6 +60,7 @@
 	.k-r { --col: var(--r); --soft: var(--r-soft); }
 	.k-g { --col: var(--g); --soft: var(--g-soft); }
 	.k-c { --col: var(--c); --soft: var(--c-soft); }
+	.k-s { --col: var(--s); --soft: var(--s-soft); }
 	html { scroll-padding-top: env(safe-area-inset-top, 0px); }
 	* { box-sizing: border-box; }
 	body {
@@ -77,8 +81,8 @@
 	.bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex: none; }
 	.label { flex: none; text-align: center; font-weight: 600; font-size: 0.95rem; color: var(--muted); margin: 2px 0 -2px; }
 
-	.chips { display: flex; justify-content: center; gap: 8px; flex: none; }
-	.chip { position: relative; width: 40px; height: 40px; }
+	.chips { display: flex; justify-content: center; gap: 6px; flex: none; }
+	.chip { position: relative; width: 38px; height: 38px; }
 	.chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 	.chip span {
 		display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
@@ -103,6 +107,8 @@
 	.num { font-size: clamp(2.4rem, min(11svh, 20vw), 5rem); line-height: 1; font-weight: 700; color: var(--col); pointer-events: none; }
 	.small .num { font-size: clamp(1.8rem, min(8svh, 16vw), 3.2rem); }
 	.small .num::before { content: "+"; opacity: 0.6; }
+	.panel.off { opacity: 0.4; background: transparent; border-style: dotted; }
+	.panel.off .num::before { content: ""; }
 	.dense .num { font-size: clamp(1.6rem, min(7svh, 8.5vw), 3rem); }
 	.small.dense .num { font-size: clamp(1.3rem, min(5svh, 7vw), 2.2rem); }
 
@@ -175,9 +181,10 @@
 		{ k: "b", n: "Black", l: "B" },
 		{ k: "r", n: "Red", l: "R" },
 		{ k: "g", n: "Green", l: "G" },
-		{ k: "c", n: "Colorless", l: "C" }
+		{ k: "c", n: "Colorless", l: "C" },
+		{ k: "s", n: "Storm", l: "S", counter: true }
 	];
-	var pool = {}, stage = {}, enabled = { u: true, g: true };
+	var pool = {}, stage = {}, enabled = { u: true, g: true, s: true };
 	var history = []; // newest first: { label, before, after }
 	var refs = { pool: {}, stage: {} };
 	COLORS.forEach(function (c) { pool[c.k] = 0; stage[c.k] = 0; });
@@ -186,6 +193,40 @@
 	function snap() { var s = {}; COLORS.forEach(function (c) { s[c.k] = pool[c.k]; }); return s; }
 	function active() { return COLORS.filter(function (c) { return enabled[c.k]; }); }
 	function info(k) { return COLORS.filter(function (c) { return c.k === k; })[0]; }
+
+	var KEY = "mana-tracker-v1";
+
+	function num(v) {
+		return (typeof v === "number" && isFinite(v) && v >= 0) ? Math.floor(v) : 0;
+	}
+
+	function saveState() {
+		try {
+			localStorage.setItem(KEY, JSON.stringify({ pool: pool, stage: stage, enabled: enabled, history: history }));
+		} catch (e) { /* storage blocked or full: the tracker still works, it just will not persist */ }
+	}
+
+	function loadState() {
+		try {
+			var raw = localStorage.getItem(KEY);
+			if (!raw) return;
+			var s = JSON.parse(raw);
+			COLORS.forEach(function (c) {
+				if (s.pool) pool[c.k] = num(s.pool[c.k]);
+				if (s.stage) stage[c.k] = num(s.stage[c.k]);
+				if (s.enabled && typeof s.enabled[c.k] === "boolean") enabled[c.k] = s.enabled[c.k];
+			});
+			if (Array.isArray(s.history)) {
+				history = s.history.slice(0, MAX_HISTORY).filter(function (h) {
+					return h && typeof h.label === "string" && h.before && h.after;
+				}).map(function (h) {
+					var b = {}, a = {};
+					COLORS.forEach(function (c) { b[c.k] = num(h.before[c.k]); a[c.k] = num(h.after[c.k]); });
+					return { label: h.label, before: b, after: a };
+				});
+			}
+		} catch (e) { /* unreadable or missing saved data: start fresh */ }
+	}
 
 	function record(label, before) {
 		history.unshift({ label: label, before: before, after: snap() });
@@ -243,6 +284,16 @@
 		list.forEach(function (c) {
 			var p = document.createElement("div");
 			p.className = "panel k-" + c.k;
+			if (type === "stage" && c.counter) {
+				p.className += " off";
+				p.setAttribute("aria-hidden", "true");
+				var spacer = document.createElement("div");
+				spacer.className = "num";
+				spacer.textContent = "–";
+				p.appendChild(spacer);
+				grid.appendChild(p);
+				return;
+			}
 			var num = document.createElement("div");
 			num.className = "num";
 			if (type === "pool") num.setAttribute("aria-live", "polite");
@@ -301,11 +352,14 @@
 	}
 
 	function render() {
+		saveState();
 		active().forEach(function (c) {
 			refs.pool[c.k].num.textContent = pool[c.k];
 			refs.pool[c.k].dec.disabled = pool[c.k] === 0;
-			refs.stage[c.k].num.textContent = stage[c.k];
-			refs.stage[c.k].dec.disabled = stage[c.k] === 0;
+			if (!c.counter) {
+				refs.stage[c.k].num.textContent = stage[c.k];
+				refs.stage[c.k].dec.disabled = stage[c.k] === 0;
+			}
 		});
 		var parts = stagedParts();
 		$("add-go").disabled = parts.length === 0;
@@ -342,6 +396,7 @@
 	$("add-go").addEventListener("click", addBundle);
 	$("clear").addEventListener("click", resetAll);
 	$("undo").addEventListener("click", undo);
+	loadState();
 	buildChips();
 	buildGrid("pool");
 	buildGrid("stage");
